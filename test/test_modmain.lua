@@ -99,7 +99,6 @@ local function make_wardrobe(log)
     local inst = { tags = {}, components = {} }
     function inst:AddTag(tag) self.tags[tag] = true end
     function inst:HasTag(tag) return self.tags[tag] == true end
-    function inst:UnregisterComponentActions() end
     function inst:DoPeriodicTask(period, fn, initialdelay, arg)
         log.task = { period = period, fn = fn, arg = arg }
     end
@@ -177,6 +176,7 @@ for _, num_slots in ipairs({ 4, 9, 16, 20, 25, 36, 49 }) do
     local inst = make_wardrobe(log)
     postinits.wardrobe(inst)
     check(log.widget == "wardrobe", label .. "server widget setup matches the client lookup")
+    check(inst.tags.dressable == true, label .. "the host sees the wardrobe as dressable (left click opens storage)")
 
     inst.components.workable.onfinish(inst, {})
     check(log[1] == "drop" and log[2] == "vanilla_onfinish",
@@ -184,45 +184,34 @@ for _, num_slots in ipairs({ 4, 9, 16, 20, 25, 36, 49 }) do
 end
 
 do
-    -- Vanilla's container collector already offers RUMMAGE on both clicks,
-    -- so left click must add nothing and right click must add CHANGEIN,
-    -- which outranks RUMMAGE.
-    local _, _, collectors, G = load_modmain({ num_slots = 20 })
-    local collect = collectors["SCENE/container"]
-    local function wardrobe_replica(tags, can_open)
-        local inst = { tags = tags, replica = { container = {
-            CanBeOpened = function() return can_open end,
-        } } }
+    -- Left click opens storage and right click the skin menu through the
+    -- vanilla wardrobe collector, which skips left clicks on "dressable"
+    -- targets. The mod must add no collector of its own: one on "container"
+    -- runs on every container in the world, crock pots included.
+    local _, postinits, collectors, G = load_modmain({ num_slots = 20 })
+    check(next(collectors) == nil, "no component action collectors are registered")
+
+    G.TheWorld.ismastersim = false
+    local client = { tags = {} }
+    function client:AddTag(tag) self.tags[tag] = true end
+    postinits.wardrobe(client)
+    check(client.tags.dressable == true, "clients see the wardrobe as dressable (left click opens storage)")
+    check(client.tags.wardrobe_restorer == true, "clients see the wardrobe_restorer tag")
+
+    local function target(tags)
+        local inst = { tags = tags }
         function inst:HasTag(tag) return self.tags[tag] == true end
         return inst
     end
-    local doer = { replica = { inventory = {} } }
-    local function actions_for(inst, who, right)
-        local actions = {}
-        collect(inst, who, actions, right)
-        return actions
-    end
-    local wardrobe = wardrobe_replica({ wardrobe_restorer = true }, true)
-
-    check(collect ~= nil, "a container scene collector is registered")
-    check(#actions_for(wardrobe, doer, false) == 0, "left click leaves the wardrobe to RUMMAGE (storage)")
-    local right = actions_for(wardrobe, doer, true)
-    check(#right == 1 and right[1] == G.ACTIONS.CHANGEIN, "right click offers CHANGEIN (skin menu)")
-    check(#actions_for(wardrobe_replica({}, true), doer, true) == 0, "other containers are untouched")
-    check(#actions_for(wardrobe_replica({ wardrobe_restorer = true, burnt = true }, true), doer, true) == 0,
-        "burnt wardrobes offer no skin menu")
-    local rider = { replica = { inventory = {}, rider = { IsRiding = function() return true end } } }
-    check(#actions_for(wardrobe, rider, true) == 0, "no skin menu while riding")
-
     -- The hover shows "<right mouse button>: <label>", so name what it opens.
     local changein = G.ACTIONS.CHANGEIN
-    local function label(target)
-        local key = changein.strfn({ target = target }) or "GENERIC"
+    local function label(t)
+        local key = changein.strfn({ target = t }) or "GENERIC"
         return G.STRINGS.ACTIONS.CHANGEIN[key]
     end
-    check(label(wardrobe) == "Change Skins", "right click hover reads Change Skins on the wardrobe")
-    check(label(wardrobe_replica({ dressable = true }, true)) == "Dress Up", "mannequins keep Dress Up")
-    check(label(wardrobe_replica({}, true)) == "Use", "other CHANGEIN targets keep the vanilla label")
+    check(label(target(client.tags)) == "Change Skins", "right click hover reads Change Skins on the wardrobe")
+    check(label(target({ dressable = true })) == "Dress Up", "mannequins keep Dress Up")
+    check(label(target({})) == "Use", "other CHANGEIN targets keep the vanilla label")
     check(label(nil) == "Use", "a missing target keeps the vanilla label")
 end
 

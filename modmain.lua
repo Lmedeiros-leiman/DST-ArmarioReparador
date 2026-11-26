@@ -175,27 +175,11 @@ containers.params.wardrobe =
 -- of netvars and crash when a wardrobe spawns.
 containers.MAXITEMSLOTS = math.max(containers.MAXITEMSLOTS, layout.num_slots)
 
--- The built-in container collector already adds RUMMAGE on both click sides.
--- On right clicks we also offer CHANGEIN, which has the higher priority, so
--- left click resolves to RUMMAGE and right click resolves to the skin menu.
-AddComponentAction("SCENE", "container", function(inst, doer, actions, right)
-    if not right
-        or not inst:HasTag("wardrobe_restorer")
-        or inst:HasTag("burnt")
-        or inst:HasTag("fire")
-        or inst.replica.container == nil
-        or not inst.replica.container:CanBeOpened()
-        or doer.replica.inventory == nil
-        or (doer.replica.rider ~= nil and doer.replica.rider:IsRiding())
-    then
-        return
-    end
-    table.insert(actions, GLOBAL.ACTIONS.CHANGEIN)
-end)
-
--- The hover reads "<right mouse button>: Use" for CHANGEIN, which does not
--- say what opens. Name the skin menu on this wardrobe only; other targets
--- keep the vanilla label (mannequins still read "Dress Up").
+-- With the "dressable" tag (added in the postinit below) the vanilla
+-- wardrobe collector offers CHANGEIN on right click only, so left click
+-- resolves to RUMMAGE (storage). Its hover would read "Dress Up", which does
+-- not say what opens: name the skin menu on this wardrobe only; other
+-- targets keep the vanilla label (mannequins still read "Dress Up").
 GLOBAL.STRINGS.ACTIONS.CHANGEIN.WARDROBE_SKINS = "Change Skins"
 local changein_strfn = GLOBAL.ACTIONS.CHANGEIN.strfn
 GLOBAL.ACTIONS.CHANGEIN.strfn = function(act)
@@ -243,14 +227,14 @@ end
 
 AddPrefabPostInit("wardrobe", function(inst)
     inst:AddTag("wardrobe_restorer")
+    -- Vanilla's wardrobe collector skips left clicks on "dressable" targets,
+    -- leaving them to the container's RUMMAGE. Nothing outside the wardrobe
+    -- gets a collector, so other containers (crock pots) are left alone.
+    inst:AddTag("dressable")
 
     if not GLOBAL.TheWorld.ismastersim then
         return
     end
-
-    -- Drop the built-in wardrobe scene collector so CHANGEIN is only offered
-    -- by our container collector above.
-    inst:UnregisterComponentActions("wardrobe")
 
     -- WidgetSetup also sets the slot count from the widget's slot positions.
     inst:AddComponent("container")

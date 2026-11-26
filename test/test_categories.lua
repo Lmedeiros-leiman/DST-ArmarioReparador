@@ -229,7 +229,7 @@ end
 
 local function load_modmain(config)
     local containers = { MAXITEMSLOTS = 20, params = {} }
-    local postinits, collectors = {}, {}
+    local postinits = {}
     local env = {
         -- Same Lua globals as DST's mod environment (mods.lua CreateEnvironment):
         -- no `next`, so modmain must reach it through GLOBAL.
@@ -251,7 +251,6 @@ local function load_modmain(config)
             STRINGS = { ACTIONS = { CHANGEIN = { GENERIC = "Use" } } },
         },
         GetModConfigData = function(name) return config[name] end,
-        AddComponentAction = function(actiontype, component, fn) collectors[actiontype .. "/" .. component] = fn end,
         AddPrefabPostInit = function(prefab, fn) postinits[prefab] = fn end,
     }
     env.env = env
@@ -263,7 +262,7 @@ local function load_modmain(config)
     local c = assert(loadfile(mod_root .. "/modmain.lua"))
     setfenv(c, env)
     c()
-    return containers, postinits, collectors, env.GLOBAL
+    return containers, postinits, env.GLOBAL
 end
 
 local function with_tags(inst, tags)
@@ -303,7 +302,7 @@ local function client_item(prefab, tags, equippable)
 end
 
 local function accepts(config, item, mastersim)
-    local containers, _, _, G = load_modmain(config)
+    local containers, _, G = load_modmain(config)
     G.TheWorld.ismastersim = mastersim ~= false
     return containers.params.wardrobe.itemtestfn(nil, item, 1) == true
 end
@@ -390,7 +389,6 @@ end)
 local function repair_one_day(config, items)
     local _, postinits = load_modmain(config)
     local inst = with_tags({ components = {} }, {})
-    function inst:UnregisterComponentActions() end
     function inst:DoPeriodicTask() end
     function inst:AddComponent()
         self.components.container = { slots = {}, WidgetSetup = function() end, IsOpen = function() return false end }
@@ -444,16 +442,7 @@ check("an ancient staff repairs at the ancient magic half rate", function()
 end)
 
 ------------------------------------------------------------------------------
--- Burning wardrobe and shared open/close feedback
-
-check("a burning wardrobe offers no skin menu", function()
-    local _, _, collectors = load_modmain({})
-    local inst = with_tags({ replica = { container = { CanBeOpened = function() return true end } } },
-        { wardrobe_restorer = true, fire = true })
-    local actions = {}
-    collectors["SCENE/container"](inst, { replica = { inventory = {} } }, actions, true)
-    return #actions == 0
-end)
+-- Shared open/close feedback
 
 -- Wardrobe with vanilla feedback that logs its calls; `skins` holds the
 -- players in the skin menu, `storage_open` whether storage is open.
@@ -462,7 +451,6 @@ local function feedback_wardrobe()
     local log = {}
     local inst = with_tags({ components = {} }, {})
     local state = { storage_open = false }
-    function inst:UnregisterComponentActions() end
     function inst:DoPeriodicTask() end
     function inst:AddComponent()
         self.components.container = { slots = {}, WidgetSetup = function() end,
