@@ -3,7 +3,7 @@ description = [[Turns the wardrobe into a chest (20 slots by default) that slowl
 
 Warning: disabling this mod deletes everything stored in wardrobes. Empty them first.]]
 author = "Frytura"
-version = "1.4.0"
+version = "1.4.1"
 
 forumthread = ""
 
