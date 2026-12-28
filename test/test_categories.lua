@@ -3,10 +3,9 @@
 -- the shared open/close feedback between storage and the skin menu.
 -- Run from the mod root: lua5.1 test/test_categories.lua
 
-local mod_root = arg[0]:match("^(.*)/test/test_categories%.lua$")
-if mod_root == nil or mod_root == "" then
-    mod_root = "."
-end
+local support = dofile((arg[0]:match("^(.*)/[^/]+$") or ".") .. "/support.lua")
+local categories = require("wardroberestorer/categories")
+local load_modmain = support.load_modmain
 
 local passed, failed = 0, 0
 
@@ -22,28 +21,20 @@ local function check(msg, fn)
     end
 end
 
-local M = dofile(mod_root .. "/wardrobe_restorer_math.lua")
-
-local FUELTYPE = {
-    BURNABLE = "BURNABLE", USAGE = "USAGE", MAGIC = "MAGIC", CAVE = "CAVE",
-    NIGHTMARE = "NIGHTMARE", ONEMANBAND = "ONEMANBAND", PIGTORCH = "PIGTORCH",
-    CHEMICAL = "CHEMICAL", WORMLIGHT = "WORMLIGHT", LIGHTER = "LIGHTER",
-}
-local FORGEMATERIALS = { LUNARPLANT = "lunarplant", VOIDCLOTH = "voidcloth", WAGPUNKBITS = "wagpunk_bits" }
-
 ------------------------------------------------------------------------------
 -- Classification
 
-local function category(prefab, usage, traits)
-    return M.item_category(prefab, usage, traits)
+local function category(prefab, sewable, traits)
+    traits.sewable = sewable
+    return categories.classify(prefab, traits)
 end
 
 check("categories are listed in precedence order", function()
     local expected = { "refillable", "kit", "boss", "ancient", "ancient_magic", "magical", "light", "clothing", "tools" }
     for i, name in ipairs(expected) do
-        if M.CATEGORIES[i] ~= name then return false end
+        if categories.CATEGORIES[i].name ~= name then return false end
     end
-    return #M.CATEGORIES == #expected
+    return #categories.CATEGORIES == #expected
 end)
 
 check("a fillable item is refillable", function()
@@ -113,23 +104,14 @@ end)
 ------------------------------------------------------------------------------
 -- Storage rules and repair speed
 
-check("the pan flute is accepted although it is not equippable", function()
-    return M.accepts_item(false, false, "panflute") == true
-end)
-check("other non-equippable items stay out", function()
-    return M.accepts_item(false, false, "rope") == false
-end)
-check("a perishable pan flute would still be refused", function()
-    return M.accepts_item(false, true, "panflute") == false
-end)
-
 -- Per-category settings: store_<c>, repair_<c>, halfrate_<c>.
 local function settings(config)
-    return M.parse_category_settings(function(key) return config[key] end)
+    return categories.read_settings(function(key) return config[key] end)
 end
 check("missing settings store and repair every category", function()
     local s = settings({})
-    for _, name in ipairs(M.CATEGORIES) do
+    for _, category in ipairs(categories.CATEGORIES) do
+        local name = category.name
         if s[name].store ~= true or s[name].repair ~= true then return false end
     end
     return true
@@ -138,52 +120,49 @@ end)
 local HALF_BY_DEFAULT = { magical = true, ancient_magic = true, boss = true, kit = true }
 check("missing half-rate settings halve magical, ancient magic, boss and kit gear only", function()
     local s = settings({})
-    for _, name in ipairs(M.CATEGORIES) do
+    for _, category in ipairs(categories.CATEGORIES) do
+        local name = category.name
         if s[name].half ~= (HALF_BY_DEFAULT[name] == true) then return false end
     end
     return true
 end)
 check("full speed by default for tools", function()
-    return M.category_rate(settings({}), "tools", 10) == 10
+    return categories.recovery_rate(settings({}), "tools", 10) == 10
 end)
 check("full speed by default for Thulecite gear", function()
-    return M.category_rate(settings({}), "ancient", 10) == 10
+    return categories.recovery_rate(settings({}), "ancient", 10) == 10
 end)
 for _, name in ipairs({ "magical", "boss", "kit" }) do
     check("half speed by default for " .. name, function()
-        return M.category_rate(settings({}), name, 10) == 5
+        return categories.recovery_rate(settings({}), name, 10) == 5
     end)
 end
 check("halfrate_boss set to No restores full speed", function()
-    return M.category_rate(settings({ halfrate_boss = false }), "boss", 10) == 10
+    return categories.recovery_rate(settings({ halfrate_boss = false }), "boss", 10) == 10
 end)
 check("halfrate_tools halves tools", function()
-    return M.category_rate(settings({ halfrate_tools = true }), "tools", 10) == 5
+    return categories.recovery_rate(settings({ halfrate_tools = true }), "tools", 10) == 5
 end)
 check("halfrate_magical set to No restores full speed", function()
-    return M.category_rate(settings({ halfrate_magical = false }), "magical", 10) == 10
+    return categories.recovery_rate(settings({ halfrate_magical = false }), "magical", 10) == 10
 end)
 check("repair_boss set to No stops boss repairs", function()
-    return M.category_rate(settings({ repair_boss = false }), "boss", 10) == 0
+    return categories.recovery_rate(settings({ repair_boss = false }), "boss", 10) == 0
 end)
 check("store_boss set to No also stops boss repairs", function()
-    return M.category_rate(settings({ store_boss = false }), "boss", 10) == 0
+    return categories.recovery_rate(settings({ store_boss = false }), "boss", 10) == 0
 end)
 check("a store setting only affects its own category", function()
     local s = settings({ store_boss = false })
     return s.boss.store == false and s.tools.store == true
 end)
-check("a magical item at 5%/day reaches 50% after 20 days at half speed", function()
-    return math.abs(M.recover(0, 100, M.category_rate(settings({}), "magical", 5), 480 * 20) - 50) < 1e-9
-end)
-
 ------------------------------------------------------------------------------
 -- modinfo exposes Store, Repair and Half rate toggles per category and no
 -- longer has the global half-speed setting.
 
 do
     local info = {}
-    local chunk = assert(loadfile(mod_root .. "/modinfo.lua"))
+    local chunk = assert(loadfile(support.mod_root .. "/modinfo.lua"))
     setfenv(chunk, info)
     chunk()
     local options = {}
@@ -223,48 +202,6 @@ end
 ------------------------------------------------------------------------------
 -- modmain against a stubbed DST environment
 
-local function Vector3(x, y, z)
-    return setmetatable({ x = x, y = y, z = z }, { __mul = function(v, k) return Vector3(v.x * k, v.y * k, v.z * k) end })
-end
-
-local function load_modmain(config)
-    local containers = { MAXITEMSLOTS = 20, params = {} }
-    local postinits = {}
-    local env = {
-        -- Same Lua globals as DST's mod environment (mods.lua CreateEnvironment):
-        -- no `next`, so modmain must reach it through GLOBAL.
-        pairs = pairs, ipairs = ipairs, print = function() end,
-        math = math, table = table, type = type, string = string, tostring = tostring,
-        MODROOT = mod_root .. "/",
-        GLOBAL = {
-            require = function() return containers end,
-            Vector3 = Vector3,
-            TheSim = { GetScreenSize = function() return 1920, 1080 end, GetScreenPos = function(_, x) return x, 540 end },
-            RESOLUTION_X = 1280, RESOLUTION_Y = 720,
-            pcall = pcall,
-            next = next,
-            TheWorld = { ismastersim = true },
-            TUNING = { SEG_TIME = 30 },
-            FUELTYPE = FUELTYPE,
-            FORGEMATERIALS = FORGEMATERIALS,
-            ACTIONS = { CHANGEIN = { strfn = function() return nil end } },
-            STRINGS = { ACTIONS = { CHANGEIN = { GENERIC = "Use" } } },
-        },
-        GetModConfigData = function(name) return config[name] end,
-        AddPrefabPostInit = function(prefab, fn) postinits[prefab] = fn end,
-    }
-    env.env = env
-    env.modimport = function(name)
-        local c = assert(loadfile(env.MODROOT .. name))
-        setfenv(c, env)
-        c()
-    end
-    local c = assert(loadfile(mod_root .. "/modmain.lua"))
-    setfenv(c, env)
-    c()
-    return containers, postinits, env.GLOBAL
-end
-
 local function with_tags(inst, tags)
     inst.tags = tags or {}
     function inst:HasTag(tag) return self.tags[tag] == true end
@@ -302,7 +239,7 @@ local function client_item(prefab, tags, equippable)
 end
 
 local function accepts(config, item, mastersim)
-    local containers, _, G = load_modmain(config)
+    local containers, _, _, G = load_modmain(config)
     G.TheWorld.ismastersim = mastersim ~= false
     return containers.params.wardrobe.itemtestfn(nil, item, 1) == true
 end
@@ -343,6 +280,11 @@ end)
 check("server: an item that cannot be repaired can still be stored", function()
     return accepts({ repair_tools = false }, server_item("spear"))
 end)
+check("server: perishable equipment is refused", function()
+    local ham = server_item("hambat", { uses = 50 })
+    ham.components.perishable = {}
+    return not accepts({}, ham)
+end)
 check("server: other non-equippable items stay out", function()
     return not accepts({}, server_item("rope", { equippable = false }))
 end)
@@ -380,6 +322,12 @@ end)
 check("client: undamaged kit gear (no repair tag) follows the kit toggle", function()
     return not accepts({ store_kit = false }, client_item("sword_lunarplant", {}), false)
         and accepts({ store_tools = false }, client_item("sword_lunarplant", {}), false)
+end)
+check("client: perishable equipment is refused", function()
+    return not accepts({}, client_item("hambat", { show_spoilage = true }), false)
+end)
+check("client: other non-equippable items stay out", function()
+    return not accepts({}, client_item("rope", {}, false), false)
 end)
 check("client: the pan flute is accepted", function()
     return accepts({}, client_item("panflute", {}, false), false)
