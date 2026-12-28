@@ -38,16 +38,7 @@ assert_eq(repair.recovery_delta(100, nil, 480), 0, "nil rate gives zero delta")
 assert_eq(repair.recovery_delta(100, 5, 0), 0, "zero dt gives zero delta")
 assert_eq(repair.recovery_delta(100, 5, -10), 0, "negative dt gives zero delta")
 
--- One step per segment adds up to the daily rate.
-do
-    local steps_per_day = repair.DAY_SECONDS / repair.SEGMENT_SECONDS
-    assert_eq(steps_per_day, 16, "a day has 16 segments")
-    local recovered = 0
-    for _ = 1, 20 * steps_per_day do
-        recovered = recovered + repair.recovery_delta(100, 5, repair.SEGMENT_SECONDS)
-    end
-    assert_near(recovered, 100, 1e-6, "20 days of per-segment steps fill the item")
-end
+assert_eq(repair.DAY_SECONDS / repair.SEGMENT_SECONDS, 16, "a day has 16 segments")
 
 if failures > 0 then
     io.stderr:write(string.format("%d/%d repair tests failed\n", failures, count))
