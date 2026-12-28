@@ -5,26 +5,17 @@
 -- repair step itself.
 -- Run from the mod root: lua5.1 test/test_modmain.lua
 
-local mod_root = arg[0]:match("^(.*)/test/test_modmain%.lua$")
-if mod_root == nil or mod_root == "" then
-    mod_root = "."
-end
+local support = dofile((arg[0]:match("^(.*)/[^/]+$") or ".") .. "/support.lua")
+local layouts = require("wardroberestorer/layout")
+local load_modmain = support.load_modmain
 
 local passed, failed = 0, 0
-local mathmod = dofile(mod_root .. "/wardrobe_restorer_math.lua")
 
 -- An entity whose world position maps to the given screen x (see the
 -- TheSim:GetScreenPos stub, which reads it back from world x).
 local function at_screen_x(screen_x)
     return { Transform = { GetWorldPosition = function() return screen_x, 0, 0 end } }
 end
-
--- Enough of DST's Vector3 for the widget code: construction and scaling.
-local vector3_mt = {}
-local function Vector3(x, y, z)
-    return setmetatable({ x = x, y = y, z = z }, vector3_mt)
-end
-vector3_mt.__mul = function(v, k) return Vector3(v.x * k, v.y * k, v.z * k) end
 
 local function check(cond, msg)
     if cond then
@@ -33,65 +24,6 @@ local function check(cond, msg)
         failed = failed + 1
         io.stderr:write("FAIL: " .. msg .. "\n")
     end
-end
-
--- Vanilla containers.lua sizes MAXITEMSLOTS to its largest container.
-local VANILLA_MAXITEMSLOTS = 20
-
-local function load_modmain(config)
-    local containers = { MAXITEMSLOTS = VANILLA_MAXITEMSLOTS, params = {} }
-    local postinits = {}
-    local collectors = {}
-
-    local env = {
-        pairs = pairs,
-        ipairs = ipairs,
-        print = function() end,
-        math = math,
-        table = table,
-        type = type,
-        string = string,
-        tostring = tostring,
-        MODROOT = mod_root .. "/",
-        GLOBAL = {
-            require = function(name)
-                assert(name == "containers", "unexpected require " .. name)
-                return containers
-            end,
-            Vector3 = Vector3,
-            TheSim = {
-                GetScreenSize = function() return 1920, 1080 end,
-                GetScreenPos = function(_, x, y, z) return x, 540 end,
-            },
-            RESOLUTION_X = 1280,
-            RESOLUTION_Y = 720,
-            pcall = pcall,
-            TheWorld = { ismastersim = true },
-            TUNING = { SEG_TIME = 30 },
-            FUELTYPE = { USAGE = "USAGE" },
-            -- CHANGEIN keeps vanilla's strfn so the hover label can be checked.
-            ACTIONS = { CHANGEIN = { strfn = function(act)
-                return act.target ~= nil and act.target:HasTag("dressable") and "DRESSUP" or nil
-            end } },
-            STRINGS = { ACTIONS = { CHANGEIN = { GENERIC = "Use", DRESSUP = "Dress Up" } } },
-        },
-        GetModConfigData = function(name) return config[name] end,
-        AddComponentAction = function(actiontype, component, fn)
-            collectors[actiontype .. "/" .. component] = fn
-        end,
-        AddPrefabPostInit = function(prefab, fn) postinits[prefab] = fn end,
-    }
-    env.env = env
-    env.modimport = function(modulename)
-        local chunk = assert(loadfile(env.MODROOT .. modulename))
-        setfenv(chunk, env.env)
-        chunk()
-    end
-
-    local chunk = assert(loadfile(mod_root .. "/modmain.lua"))
-    setfenv(chunk, env)
-    chunk()
-    return containers, postinits, collectors, env.GLOBAL
 end
 
 -- Minimal server-side wardrobe with the vanilla hammer callback.
@@ -122,11 +54,11 @@ local function make_wardrobe(log)
 end
 
 for _, num_slots in ipairs({ 4, 9, 16, 20, 25, 36, 49 }) do
-    local containers, postinits = load_modmain({ num_slots = num_slots, recovery_rate = 5, half_rate = "magical" })
+    local containers, postinits = load_modmain({ num_slots = num_slots, recovery_rate = 5 })
     local label = num_slots .. " slots: "
 
     check(containers.MAXITEMSLOTS >= num_slots, label .. "MAXITEMSLOTS covers every slot")
-    check(containers.MAXITEMSLOTS >= VANILLA_MAXITEMSLOTS, label .. "MAXITEMSLOTS never shrinks")
+    check(containers.MAXITEMSLOTS >= support.VANILLA_MAXITEMSLOTS, label .. "MAXITEMSLOTS never shrinks")
 
     local params = containers.params.wardrobe
     check(params ~= nil, label .. "params registered under the wardrobe prefab name")
@@ -146,7 +78,7 @@ for _, num_slots in ipairs({ 4, 9, 16, 20, 25, 36, 49 }) do
             local wardrobe = at_screen_x(wardrobe_screen_x)
             -- The doer stands at screen x 960, so the grid goes to the other side.
             local side = wardrobe_screen_x > 960 and -1 or 1
-            local x, y, scale = mathmod.fit_layout(mathmod.get_slot_layout(num_slots), half_height, side)
+            local x, y, scale = layouts.fit(layouts.get(num_slots), half_height, side)
             local widget = params.widget
             local where = " on a +/-" .. half_height .. " screen, wardrobe at x " .. wardrobe_screen_x
             local pos = widget.posfn(wardrobe, doer)
@@ -157,11 +89,11 @@ for _, num_slots in ipairs({ 4, 9, 16, 20, 25, 36, 49 }) do
                 label .. "slot positions scale with the slots" .. where)
             local bganim = { SetScale = function(self, k) self.scale = k end }
             widget.bganim_visualfn(bganim, wardrobe, doer)
-            local bgscale = mathmod.get_slot_layout(num_slots).bgscale or 1
+            local bgscale = layouts.get(num_slots).bgscale or 1
             check(math.abs(bganim.scale - bgscale * scale) < 1e-9, label .. "frame scales with the grid" .. where)
         end
     end
-    local _, fallback_y = mathmod.fit_layout(mathmod.get_slot_layout(num_slots), 360, 1)
+    local _, fallback_y = layouts.fit(layouts.get(num_slots), 360, 1)
     check(params.widget.posfn(nil, nil).y == fallback_y,
         label .. "missing HUD falls back to a 720-unit screen")
     -- Regression: an engine method missing behind a widget wrapper crashed
@@ -237,7 +169,7 @@ end
 
 do
     -- 10%/day so one 480s day restores 10 units of a 100-unit item.
-    local _, postinits = load_modmain({ num_slots = 20, recovery_rate = 10, half_rate = "magical" })
+    local _, postinits = load_modmain({ num_slots = 20, recovery_rate = 10 })
     local log = {}
     local inst = make_wardrobe(log)
     postinits.wardrobe(inst)

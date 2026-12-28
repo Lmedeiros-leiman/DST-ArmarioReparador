@@ -34,7 +34,7 @@ Desativar o mod apaga tudo o que estiver guardado nos armarios, porque o jogo de
 ## Instalacao local
 
 1. Feche Don't Starve Together.
-2. Copie estes arquivos para `mods/wardrobe_restorer` na instalacao do jogo. O caminho Steam padrao no Linux e `~/.local/share/Steam/steamapps/common/Don't Starve Together/mods/wardrobe_restorer`.
+2. Copie `modinfo.lua`, `modmain.lua`, `modicon.tex`, `modicon.xml` e a pasta `scripts` para `mods/wardrobe_restorer` na instalacao do jogo. O caminho Steam padrao no Linux e `~/.local/share/Steam/steamapps/common/Don't Starve Together/mods/wardrobe_restorer`.
 3. Ative o mod para o servidor e configure os slots e a taxa de recuperacao na tela de mods.
 4. Reinicie o servidor depois de alterar configuracoes ou arquivos do mod.
 
@@ -45,11 +45,22 @@ O mod precisa estar ativo para todos os jogadores do servidor. Em um servidor de
 Requer Lua 5.1.
 
 ```bash
-lua5.1 test/test_recover.lua
-lua5.1 test/test_modenv.lua
+lua5.1 test/test_layout.lua
+lua5.1 test/test_repair.lua
 lua5.1 test/test_modmain.lua
 lua5.1 test/test_categories.lua
-luac5.1 -p modinfo.lua modmain.lua wardrobe_restorer_math.lua test/test_recover.lua test/test_modenv.lua test/test_modmain.lua test/test_categories.lua
+luac5.1 -p modinfo.lua modmain.lua scripts/wardroberestorer/*.lua test/*.lua
 ```
 
-Os testes validam os calculos de recuperacao, os layouts de slots, o filtro de itens, as categorias e suas opcoes, o modmain contra um ambiente DST simulado e o contrato de carregamento de modulos do ambiente do DST.
+Os testes validam os layouts de slots, os calculos de recuperacao, o filtro de itens, as categorias e suas opcoes, e o modmain contra um ambiente DST simulado (`test/support.lua`).
+
+## Codigo
+
+`modmain.lua` le as configuracoes e liga os modulos de `scripts/wardroberestorer/`:
+
+- `layout.lua`: grades de slots e onde elas cabem na tela.
+- `categories.lua`: listas de itens por categoria e as opcoes Store, Repair e Half rate.
+- `items.lua`: em qual categoria um item esta e se ele pode ser guardado, no servidor e no cliente.
+- `repair.lua`: quanto um item recupera e em qual componente.
+- `widget.lua`: a janela do armazenamento.
+- `wardrobe.lua`: mudancas no armario (armazenamento, animacoes, reparo e martelo).

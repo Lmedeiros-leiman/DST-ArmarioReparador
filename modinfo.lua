@@ -84,17 +84,8 @@ configuration_options =
         options = { { description = "", data = 0 } },
         default = 0,
     },
-    {
-        name = "enable_repair",
-        label = "Enable repair?",
-        hover = "Slowly repair equipment stored in the wardrobe. When No, the wardrobe is storage only and every Recovery, Repair and Half rate option is ignored.",
-        options =
-        {
-            { description = "Yes", data = true },
-            { description = "No", data = false },
-        },
-        default = true,
-    },
+    yes_no("enable_repair", "Enable repair?",
+        "Slowly repair equipment stored in the wardrobe. When No, the wardrobe is storage only and every Recovery, Repair and Half rate option is ignored.", true),
     {
         name = "recovery_rate",
         label = "Recovery (%/day)",
